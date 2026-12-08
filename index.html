@@ -409,6 +409,17 @@
   </div>
 </section>
 
+<!-- Quét mã QR bằng camera -->
+<div id="qr-scan" class="qr-scan" hidden role="dialog" aria-modal="true" aria-label="Quét mã QR">
+  <video id="qr-video" playsinline muted autoplay></video>
+  <div class="qr-frame" aria-hidden="true"></div>
+  <p id="qr-scan-msg" class="qr-scan-msg"></p>
+  <div class="qr-scan-btns">
+    <button type="button" id="qr-scan-photo" class="btn btn-ghost">Chọn ảnh có sẵn</button>
+    <button type="button" id="qr-scan-cancel" class="btn btn-primary">Hủy</button>
+  </div>
+</div>
+
 <!-- Hộp xác nhận -->
 <div id="dialog" class="dialog-wrap" hidden>
   <div class="dialog" role="alertdialog" aria-modal="true" aria-labelledby="dlg-title" aria-describedby="dlg-msg">

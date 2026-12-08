@@ -347,10 +347,33 @@ button:disabled { opacity: .45; cursor: default; }
 .settle-btn + .btn-danger-ghost { margin-top: 10px; }
 .settled-note { margin: 18px 0 0; }
 
-/* ===== Chụp giấy để tự điền ===== */
+/* ===== Quét mã QR để tự điền ===== */
 .ocr { margin-bottom: 14px; }
-.ocr-btn { width: 100%; border: 1.5px dashed var(--brand); color: var(--brand); background: var(--brand-soft); }
-.ocr-btn:disabled { opacity: .6; }
+.ocr-row { display: flex; gap: 8px; }
+.ocr-btn { flex: 1; min-width: 0; border: 1.5px dashed var(--brand); color: var(--brand); background: var(--brand-soft); }
+.ocr-photo { flex: none; border: 1px solid var(--line); background: var(--card); color: var(--text); padding: 10px 12px; }
+.ocr-row .btn:disabled { opacity: .6; }
+
+.qr-scan {
+  position: fixed; inset: 0; z-index: 75; background: #000;
+  display: flex; flex-direction: column; align-items: center; justify-content: flex-end;
+}
+.qr-scan video { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
+.qr-frame {
+  position: absolute; left: 50%; top: 45%; transform: translate(-50%, -50%);
+  width: min(72vw, 52vh); aspect-ratio: 1; border-radius: 18px;
+  box-shadow: 0 0 0 100vmax rgba(0,0,0,.45); border: 3px solid #fff;
+}
+.qr-scan-msg {
+  position: relative; margin: 0 16px 14px; padding: 8px 12px; border-radius: 10px; text-align: center;
+  background: rgba(0,0,0,.55); color: #fff; font-size: 15px; font-weight: 600;
+}
+.qr-scan-btns {
+  position: relative; display: flex; gap: 10px; width: 100%;
+  padding: 0 calc(16px + var(--safe-right)) calc(20px + var(--safe-bottom)) calc(16px + var(--safe-left));
+}
+.qr-scan-btns .btn { flex: 1; }
+.qr-scan-btns .btn-ghost { background: rgba(255,255,255,.9); color: #16201e; }
 .ocr-status { margin: 8px 2px 0; font-size: 14px; color: var(--muted); }
 .ocr-result { margin-top: 10px; background: var(--input-bg); border-radius: 12px; padding: 12px; }
 .ocr-seg { margin: 0 0 10px; }

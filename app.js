@@ -2,7 +2,7 @@
    Toàn bộ dữ liệu lưu trong IndexedDB trên chính điện thoại, không gửi đi đâu. */
 'use strict';
 (function () {
-  const APP_VERSION = '1.4.0';
+  const APP_VERSION = '1.5.0';
   const DAY = 86400000;
   const VN_OFFSET = 7 * 3600000; // Việt Nam: UTC+7, không đổi giờ mùa hè
   const RENEW_DAYS = 90;
@@ -566,6 +566,7 @@
     openSheetEl = el;
   }
   function closeSheet(instant) {
+    stopScan(); // đóng bảng thì tắt camera
     const el = openSheetEl;
     if (!el) return;
     openSheetEl = null;
@@ -909,9 +910,10 @@
     afterDueChange(c, updated, [{ kind: 'ins', oldDate: c.insExpiry, newDate: newExpiry }]);
   }
 
-  /* ---------- Chụp giấy tờ → đọc chữ ngay trên điện thoại ----------
-     Dùng Tesseract.js để sẵn trong thư mục ocr/ (tải lần đầu khi bấm, sau đó chạy cả khi không có mạng).
-     Ảnh chỉ được đọc trong bộ nhớ rồi bỏ đi, không lưu, không gửi đi đâu. */
+  /* ---------- Quét mã QR trên giấy biên nhận → tự điền ----------
+     Chỉ đọc mã QR (jsQR trong thư mục ocr/), không đọc chữ: nhanh và đúng từng chữ.
+     Cách chính: camera trực tiếp, đọc liên tục đến khi thấy mã. Cách phụ: chọn ảnh có sẵn.
+     Hình camera/ảnh chỉ được đọc trong bộ nhớ rồi bỏ đi, không lưu, không gửi đi đâu. */
   const OCR_TARGETS = { // khối chụp ảnh → loại giấy → [thông tin, ô nhập]
     form: {
       paper: [['name', 'f-name'], ['plate', 'f-plate'], ['issue', 'f-issue'], ['expiry', 'f-expiry']],
@@ -924,10 +926,9 @@
   const OCR_DATES = new Set(['issue', 'expiry', 'insExpiry']);
   const QR_FIELDS = ['name', 'plate', 'issue', 'expiry', 'insCompany', 'insNumber', 'insExpiry'];
   const ICON_CAMERA = '<svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true"><path d="M4 8.5A2.5 2.5 0 0 1 6.5 6h1.8l1.4-2h4.6l1.4 2h1.8A2.5 2.5 0 0 1 20 8.5v9a2.5 2.5 0 0 1-2.5 2.5h-11A2.5 2.5 0 0 1 4 17.5z" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/><circle cx="12" cy="13" r="3.5" fill="none" stroke="currentColor" stroke-width="2"/></svg>';
+  const ICON_QR = '<svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true"><path d="M4 9V5.5A1.5 1.5 0 0 1 5.5 4H9M15 4h3.5A1.5 1.5 0 0 1 20 5.5V9M20 15v3.5a1.5 1.5 0 0 1-1.5 1.5H15M9 20H5.5A1.5 1.5 0 0 1 4 18.5V15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/><path d="M8 8h3v3H8zM13 13h3v3h-3zM13 8h3v3h-3zM8 13h3v3H8z" fill="currentColor"/></svg>';
   const ocrState = {}; // theo khối: { parsed, text, type }
 
-  let ocrWorkerP = null;
-  let ocrProgress = null;
   function loadScript(src) {
     return new Promise((resolve, reject) => {
       const s = document.createElement('script');
@@ -935,23 +936,8 @@
       document.head.appendChild(s);
     });
   }
-  function getOcrWorker() {
-    if (!ocrWorkerP) {
-      ocrWorkerP = (async () => {
-        const base = new URL('ocr/', location.href).href;
-        if (!window.Tesseract) await loadScript(base + 'tesseract.min.js');
-        return window.Tesseract.createWorker('vie', 1, { // 1 = chế độ LSTM
-          workerPath: base + 'worker.min.js',
-          corePath: base, // tự chọn bản có/không SIMD tùy máy
-          langPath: base,
-          gzip: true,
-          workerBlobURL: false,
-          logger: (m) => { if (ocrProgress) ocrProgress(m); },
-        });
-      })();
-      ocrWorkerP.catch(() => { ocrWorkerP = null; });
-    }
-    return ocrWorkerP;
+  async function ensureJsQR() {
+    if (!window.jsQR) await loadScript(new URL('ocr/jsQR.js', location.href).href);
   }
   async function loadImage(file) {
     const url = URL.createObjectURL(file);
@@ -962,15 +948,6 @@
       return img;
     } finally { URL.revokeObjectURL(url); }
   }
-  /** Thu nhỏ ảnh để đọc chữ (ảnh iPhone 12MP đọc rất chậm) — cạnh dài tối đa 2000px. */
-  function imageToCanvas(img) {
-    const scale = Math.min(1, 2000 / Math.max(img.naturalWidth, img.naturalHeight));
-    const cv = document.createElement('canvas');
-    cv.width = Math.round(img.naturalWidth * scale); cv.height = Math.round(img.naturalHeight * scale);
-    cv.getContext('2d').drawImage(img, 0, 0, cv.width, cv.height);
-    return cv;
-  }
-
   /* Tìm mã QR trong ảnh chụp cả tờ giấy. jsQR đọc cả ảnh lớn thì chậm và hay trượt khi mã nhỏ,
      nên: (1) trên ảnh thu nhỏ, tìm vùng "giống QR" — dày đặc chấm đen/trắng theo cả 2 chiều (khác dòng chữ);
      (2) cắt từng vùng ở ảnh gốc, phóng to, thử ảnh thường rồi ảnh đen trắng. Trả về chữ trong mã hoặc null. */
@@ -1027,6 +1004,7 @@
       return { sx, sy, sw: Math.min(W - sx, b.bw * (1 + 2 * m) * k), sh: Math.min(H - sy, b.bh * (1 + 2 * m) * k) };
     });
   }
+  /** Đọc mã QR trong vùng r của ảnh hoặc khung hình camera (img/video). */
   function decodeQRAt(img, r, target, blackWhite) {
     const sc = target / Math.max(r.sw, r.sh);
     const cv = document.createElement('canvas');
@@ -1043,42 +1021,106 @@
     const res = window.jsQR(p, cv.width, cv.height, { inversionAttempts: 'dontInvert' });
     return res ? res.data : null;
   }
-  /** Chỉ nhận mã QR có thông tin dùng được (biển số hoặc ngày); bỏ qua mã chỉ là đường link. */
+  /** Mã QR có thông tin dùng được (biển số hoặc ngày)? Mã chỉ là đường link thì bỏ qua. */
+  function qrInfo(text) {
+    const p = parseQR(text, state.today);
+    return p.plate || p.expiry ? p : null;
+  }
+  /** Ảnh có sẵn: dò vùng giống QR trước (nhanh), rồi thử cả ảnh ở vài cỡ. */
   async function findQR(img) {
-    if (!window.jsQR) await loadScript(new URL('ocr/jsQR.js', location.href).href);
-    for (const r of qrCandidates(img)) {
-      for (const [target, bw] of [[600, false], [600, true], [900, false], [900, true]]) {
-        const text = decodeQRAt(img, r, target, bw);
-        if (!text) continue;
-        const p = parseQR(text, state.today);
-        if (p.plate || p.expiry) return { text, parsed: p };
-      }
+    await ensureJsQR();
+    const W = img.naturalWidth, H = img.naturalHeight;
+    const tries = [];
+    qrCandidates(img).forEach((r) => [[600, false], [600, true], [900, false], [900, true]].forEach(([t, bw]) => tries.push([r, t, bw])));
+    const whole = { sx: 0, sy: 0, sw: W, sh: H };
+    [[1600, false], [2400, false], [2400, true]].forEach(([t, bw]) => tries.push([whole, Math.min(t, Math.max(W, H) * 2), bw]));
+    for (const [r, t, bw] of tries) {
+      const text = decodeQRAt(img, r, t, bw);
+      const p = text && qrInfo(text);
+      if (p) return { text, parsed: p };
     }
     return null;
   }
 
-  function rotateCanvas(src, deg) {
-    const r = deg * Math.PI / 180;
-    const w = src.width, h = src.height;
-    const cw = Math.round(Math.abs(w * Math.cos(r)) + Math.abs(h * Math.sin(r)));
-    const ch = Math.round(Math.abs(w * Math.sin(r)) + Math.abs(h * Math.cos(r)));
-    const cv = document.createElement('canvas');
-    cv.width = cw; cv.height = ch;
-    const g = cv.getContext('2d');
-    g.fillStyle = '#fff'; g.fillRect(0, 0, cw, ch);
-    g.translate(cw / 2, ch / 2); g.rotate(r); g.drawImage(src, -w / 2, -h / 2);
-    return cv;
+  /* Quét bằng camera trực tiếp: đọc vùng giữa khung hình ~8 lần/giây (xen kẽ ảnh thường và đen trắng,
+     thỉnh thoảng cả khung hình) cho tới khi thấy mã có thông tin. */
+  let scan = null; // { stream, key, timer, frame }
+  async function startScan(key) {
+    resetOcr(key);
+    if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
+      ocrStatus(key, 'Máy này không mở được camera trong app. Bấm “Chọn ảnh có sẵn”.');
+      return;
+    }
+    let stream;
+    try {
+      await ensureJsQR();
+      stream = await navigator.mediaDevices.getUserMedia({
+        video: { facingMode: { ideal: 'environment' }, width: { ideal: 1920 }, height: { ideal: 1080 } }, audio: false,
+      });
+    } catch (e) {
+      ocrStatus(key, e && e.name === 'NotAllowedError'
+        ? 'App chưa được dùng camera. Vào Cài đặt iPhone → Safari → Camera → Cho phép (hoặc bấm Cho phép khi app hỏi), rồi thử lại. Hoặc bấm “Chọn ảnh có sẵn”.'
+        : 'Không mở được camera: ' + ((e && e.message) || e) + '. Bấm “Chọn ảnh có sẵn”.');
+      return;
+    }
+    const video = $('#qr-video');
+    video.srcObject = stream;
+    $('#qr-scan').hidden = false;
+    $('#qr-scan-msg').textContent = 'Đưa mã QR trên giấy biên nhận vào trong khung';
+    try { await video.play(); } catch (e) { /* iPhone tự phát vì có playsinline + muted */ }
+    scan = { stream, key, timer: 0, frame: 0 };
+    const tick = () => {
+      if (!scan) return;
+      const W = video.videoWidth, H = video.videoHeight;
+      if (video.readyState >= 2 && W) {
+        const n = scan.frame++;
+        const side = Math.min(W, H) * 0.8;
+        const center = { sx: (W - side) / 2, sy: (H - side) / 2, sw: side, sh: side };
+        const text = n % 4 === 3 ? decodeQRAt(video, { sx: 0, sy: 0, sw: W, sh: H }, 1000, false)
+          : decodeQRAt(video, center, 640, n % 2 === 1);
+        if (text) {
+          const p = qrInfo(text);
+          if (p) { stopScan(); showQR(key, text, p); return; }
+          $('#qr-scan-msg').textContent = 'Mã này không có thông tin hạn (có thể chỉ là đường link). Hãy quét mã QR trên tờ biên nhận.';
+        }
+      }
+      scan.timer = setTimeout(tick, 120);
+    };
+    tick();
+  }
+  function stopScan() {
+    if (!scan) return;
+    clearTimeout(scan.timer);
+    scan.stream.getTracks().forEach((t) => t.stop());
+    $('#qr-video').srcObject = null;
+    $('#qr-scan').hidden = true;
+    scan = null;
+  }
+  function showQR(key, text, p) {
+    const types = Object.keys(OCR_TARGETS[key]);
+    ocrState[key] = { parsed: Object.assign({}, p, { fromQR: QR_FIELDS.filter((f) => p[f]) }), text, type: types.includes(p.type) ? p.type : types[0] };
+    ocrStatus(key, '');
+    renderOcrResult(key);
+  }
+  function pickPhoto(key) {
+    const f = $(`.ocr[data-ocr="${key}"] .ocr-file`);
+    f.value = '';
+    f.click();
   }
 
   function setupOcrBlocks() {
     $$('.ocr[data-ocr]').forEach((box) => {
       const key = box.dataset.ocr;
-      box.innerHTML = `<button type="button" class="btn btn-ghost ocr-btn">${ICON_CAMERA}Chụp giấy để tự điền</button>
+      box.innerHTML = `<div class="ocr-row">
+          <button type="button" class="btn btn-ghost ocr-btn" data-ocr-scan>${ICON_QR}Quét mã QR để tự điền</button>
+          <button type="button" class="btn btn-ghost ocr-photo" data-ocr-photo aria-label="Chọn ảnh có sẵn">${ICON_CAMERA}Ảnh</button>
+        </div>
         <input type="file" accept="image/*" class="ocr-file" hidden>
         <p class="ocr-status" hidden></p>
         <div class="ocr-result" hidden></div>`;
-      $('.ocr-btn', box).addEventListener('click', () => { const f = $('.ocr-file', box); f.value = ''; f.click(); });
-      $('.ocr-file', box).addEventListener('change', (e) => { const f = e.target.files && e.target.files[0]; if (f) runOcr(key, f); });
+      $('[data-ocr-scan]', box).addEventListener('click', () => startScan(key));
+      $('[data-ocr-photo]', box).addEventListener('click', () => pickPhoto(key));
+      $('.ocr-file', box).addEventListener('change', (e) => { const f = e.target.files && e.target.files[0]; if (f) runPhoto(key, f); });
       $('.ocr-result', box).addEventListener('click', (e) => {
         const t = e.target.closest('[data-ocr-type]');
         if (t) { ocrState[key].type = t.dataset.ocrType; renderOcrResult(key); return; }
@@ -1098,73 +1140,20 @@
     res.hidden = true; res.innerHTML = '';
   }
 
-  async function runOcr(key, file) {
-    const box = $(`.ocr[data-ocr="${key}"]`);
-    const btn = $('.ocr-btn', box);
+  /** Ảnh có sẵn: chỉ tìm mã QR; không thấy thì báo ngay (không đọc chữ). */
+  async function runPhoto(key, file) {
+    const btns = $$(`.ocr[data-ocr="${key}"] .ocr-row .btn`);
     resetOcr(key);
-    btn.disabled = true;
-    const first = !ocrWorkerP;
-    ocrStatus(key, first ? 'Đang tải bộ đọc chữ (chỉ lần đầu, khoảng 5 MB)…' : 'Đang đọc chữ…');
-    let pass = 1;
-    ocrProgress = (m) => {
-      const pct = m.progress ? ` ${Math.round(m.progress * 100)}%` : '';
-      if (m.status === 'recognizing text') ocrStatus(key, (pass > 2 ? 'Ảnh hơi nghiêng, đang thử xoay lại…' : `Đang đọc chữ (lượt ${pass}/2)…`) + pct);
-      else if (/loading|initializ/.test(m.status) && first) ocrStatus(key, 'Đang tải bộ đọc chữ (chỉ lần đầu, khoảng 5 MB)…' + pct);
-    };
+    btns.forEach((b) => { b.disabled = true; });
+    ocrStatus(key, 'Đang tìm mã QR trong ảnh…');
     try {
-      const img = await loadImage(file);
-      // 1) Mã QR (giấy biên nhận thế chấp có sẵn biển số, chủ xe, ngày hiệu lực, ngày cấp): nhanh và đúng từng chữ
-      ocrStatus(key, 'Đang tìm mã QR…');
-      let qr = null;
-      try { qr = await findQR(img); } catch (e) { /* không đọc được QR thì đọc chữ như thường */ }
-      const qrFields = qr ? QR_FIELDS.filter((f) => qr.parsed[f]) : [];
-      const types = Object.keys(OCR_TARGETS[key]);
-      if (qr && qr.parsed.name && qr.parsed.plate && qr.parsed.expiry) {
-        const parsed = Object.assign({}, qr.parsed, { fromQR: qrFields });
-        ocrState[key] = { parsed, text: 'Mã QR:\n' + qr.text, type: types.includes(parsed.type) ? parsed.type : types[0] };
-        ocrStatus(key, '');
-        renderOcrResult(key);
-        return;
-      }
-      // 2) Đọc chữ trong ảnh (mục nào có trong mã QR thì vẫn lấy theo QR)
-      ocrStatus(key, first ? 'Đang tải bộ đọc chữ (chỉ lần đầu, khoảng 5 MB)…' : 'Đang đọc chữ…');
-      const worker = await getOcrWorker();
-      const canvas = imageToCanvas(img);
-      // Đọc 2 lượt rồi gộp: PSM 4 tách đúng cột (giấy biên nhận + bản sao cà vẹt nằm cạnh nhau),
-      // PSM 6 đọc được cả dòng bị chữ ký/con dấu đè (vd "Ngày 13 tháng 10 năm 2026")
-      // rotateAuto: tự xoay thẳng ảnh chụp nghiêng
-      await worker.setParameters({ tessedit_pageseg_mode: '4' });
-      const a = await worker.recognize(canvas, { rotateAuto: true });
-      pass = 2;
-      await worker.setParameters({ tessedit_pageseg_mode: '6' });
-      const b = await worker.recognize(canvas, { rotateAuto: true });
-      let text = a.data.text + '\n' + b.data.text;
-      let parsed = parseDoc(text, state.today);
-      // Tự xoay chỉ sửa được góc nhỏ. Không thấy ngày hết hạn → thử xoay thêm ±10° (ảnh chụp nghiêng nhiều)
-      for (const deg of [10, -10]) {
-        if (parsed.expiry || (qr && qr.parsed.expiry)) break;
-        pass = 3;
-        const c = await worker.recognize(rotateCanvas(canvas, deg), { rotateAuto: true });
-        text += '\n' + c.data.text;
-        parsed = parseDoc(text, state.today);
-      }
-      if (qr) {
-        qrFields.forEach((f) => { parsed[f] = qr.parsed[f]; });
-        if (qr.parsed.issue) parsed.issueGuess = false;
-        parsed.type = qr.parsed.type;
-        text = 'Mã QR:\n' + qr.text + '\n\nChữ đọc được:\n' + text;
-      }
-      parsed.fromQR = qrFields;
-      ocrState[key] = { parsed, text, type: types.includes(parsed.type) ? parsed.type : types[0] };
-      ocrStatus(key, '');
-      renderOcrResult(key);
+      const qr = await findQR(await loadImage(file));
+      if (qr) showQR(key, qr.text, qr.parsed);
+      else ocrStatus(key, 'Không thấy mã QR trong ảnh (hoặc mã quá nhỏ/mờ). Bấm “Quét mã QR” và đưa camera lại gần mã — nhanh và chắc hơn.');
     } catch (e) {
-      const offline = navigator.onLine === false && first;
-      ocrStatus(key, offline ? 'Lần đầu dùng cần có mạng để tải bộ đọc chữ. Kết nối mạng rồi thử lại.'
-        : 'Không đọc được ảnh: ' + ((e && e.message) || e));
+      ocrStatus(key, 'Không đọc được ảnh: ' + ((e && e.message) || e));
     } finally {
-      ocrProgress = null;
-      btn.disabled = false;
+      btns.forEach((b) => { b.disabled = false; });
     }
   }
 
@@ -1178,23 +1167,18 @@
       const val = OCR_DATES.has(f) ? fmtDate(st.parsed[f]) : st.parsed[f];
       const cur = $('#' + id).value.trim();
       // Form sửa khách: không tự ghi đè dữ liệu đang có; bảng gia hạn: ô đang là gợi ý nên ghi đè.
-      // Ngày cấp ước tính (không đọc được) thì để người dùng tự chọn.
-      const guess = f === 'issue' && st.parsed.issueGuess;
-      const fromQR = (st.parsed.fromQR || []).includes(f);
-      const checked = !guess && (key !== 'form' || !cur || cur === val);
-      const label = guess ? `${OCR_LABELS[f]} (ước tính: hạn − ${PAPER_VALID_MONTHS} tháng, không đọc được trên ảnh)`
-        : OCR_LABELS[f] + (fromQR ? ' · từ mã QR' : '');
+      const checked = key !== 'form' || !cur || cur === val;
       return `<li><label><input type="checkbox" data-field="${f}" data-target="${id}" ${checked ? 'checked' : ''}>
-        <span class="ocr-k">${label}</span><b>${esc(val)}</b>${cur && cur !== val ? `<small>đang là: ${esc(cur)}</small>` : ''}</label></li>`;
+        <span class="ocr-k">${OCR_LABELS[f]}</span><b>${esc(val)}</b>${cur && cur !== val ? `<small>đang là: ${esc(cur)}</small>` : ''}</label></li>`;
     }).join('');
     res.innerHTML = `${seg}
-      ${items.length ? `<p class="ocr-title">${items.every(([f]) => (st.parsed.fromQR || []).includes(f)) ? 'Đọc từ mã QR trên giấy' : 'Đọc được từ ảnh'} — chọn mục muốn điền:</p><ul class="ocr-items">${list}</ul>`
-        : '<p class="ocr-title">Không nhận ra thông tin nào. Thử chụp lại gần hơn, đủ sáng, giấy phẳng, không bị lóa.</p>'}
+      ${items.length ? `<p class="ocr-title">Đọc từ mã QR — chọn mục muốn điền:</p><ul class="ocr-items">${list}</ul>`
+        : '<p class="ocr-title">Mã QR không có mục nào dùng cho bảng này.</p>'}
       <div class="ocr-btns">
         ${items.length ? '<button type="button" class="btn btn-primary sm" data-ocr-apply>Điền vào form</button>' : ''}
         <button type="button" class="btn btn-ghost sm" data-ocr-cancel>Bỏ qua</button>
       </div>
-      <details class="ocr-raw"><summary>Xem nội dung đọc được</summary><pre>${esc(st.text.trim() || '(trống)')}</pre></details>`;
+      <details class="ocr-raw"><summary>Xem nội dung mã QR</summary><pre>${esc(st.text.trim() || '(trống)')}</pre></details>`;
     res.hidden = false;
   }
 
@@ -1210,7 +1194,7 @@
       n++;
     });
     resetOcr(key);
-    ocrStatus(key, n ? `Đã điền ${n} mục từ ảnh. Kiểm tra lại rồi bấm Lưu.` : 'Chưa chọn mục nào.');
+    ocrStatus(key, n ? `Đã điền ${n} mục từ mã QR. Kiểm tra lại rồi bấm Lưu.` : 'Chưa chọn mục nào.');
   }
 
   /* ---------- File Lịch (.ics) ---------- */
@@ -1611,7 +1595,14 @@
     $('#btn-menu').addEventListener('click', () => { renderBackupInfo(); openSheet('#sheet-menu'); });
     $('#backdrop').addEventListener('click', () => closeSheet());
     $$('[data-close]').forEach((b) => b.addEventListener('click', () => closeSheet()));
-    document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && $('#dialog').hidden) closeSheet(); });
+    document.addEventListener('keydown', (e) => {
+      if (e.key !== 'Escape' || !$('#dialog').hidden) return;
+      if (scan) stopScan(); else closeSheet();
+    });
+    // Màn hình quét QR
+    $('#qr-scan-cancel').addEventListener('click', stopScan);
+    $('#qr-scan-photo').addEventListener('click', () => { const key = scan && scan.key; stopScan(); if (key) pickPhoto(key); });
+    document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'hidden') stopScan(); });
 
     $$('.stat').forEach((b) => b.addEventListener('click', () => {
       // Bấm ô đếm → chuyển sang loại hạn đó và lọc theo nhóm; bấm lại → bỏ lọc nhóm
