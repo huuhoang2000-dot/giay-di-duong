@@ -1,38 +1,71 @@
 # Vườn Xanh — TIẾN ĐỘ
 
 ## Trạng thái
-- **Giai đoạn hiện tại:** 0 — đã trình bày thiết kế (kiến trúc, bảng số liệu, đề xuất). **Đang chờ "bắt đầu".**
-- Chưa có dòng code game nào. Số liệu dưới đây là **bản đề xuất**, chốt khi bắt đầu giai đoạn 1.
-- Việc tiếp theo: Giai đoạn 1 — Nền móng.
+- **Đã xong:** Giai đoạn 1 — Nền móng (phiên bản 0.1.0).
+- **Việc tiếp theo:** Giai đoạn 2 — Cảm giác (toàn bộ hiệu ứng mục 18, combo, nhạc nền, hướng dẫn 15 phút đầu, dòng mục tiêu, bản đơn giản của đơn hàng, đột biến Vàng sắp đặt, Sổ tay cơ bản, thú cưng).
+- Cách chạy: mở `vuon-xanh/index.html` trực tiếp, hoặc qua máy chủ tĩnh bất kỳ (GitHub Pages).
+
+## Giai đoạn 1 — đã làm
+- Khung game: canvas thế giới + lớp fx, HUD, thanh công cụ, bảng trượt, cửa sổ bật lên xếp hàng, thông báo xếp hàng (≤ 2).
+- Lưới 7 × 8 = 56 ô, mở dần từ giữa ra (6 ô đầu, biển gỗ ghi giá ô kế tiếp). Ô hoang: cỏ (1 lần chạm), đá (2), gốc cây (3); dọn rơi xu, 15% rơi hạt.
+- Xới, gieo, tưới, thu hoạch; hành động thông minh khi chọn "Tay"; quét nhiều ô khi đang chọn công cụ/hạt; hết hạt thì tự mua khi gieo (nếu đủ xu).
+- 9 cây (cấp 1–5), mỗi cây vẽ bằng path, 5 giai đoạn; cây chín nảy + lấp lánh; khô nước thì lá rũ + bong bóng giọt nước; héo (khô > 6 giờ) có bong bóng lá héo, tưới là tươi lại.
+- Xu, ngọc, XP, 50 cấp, quà lên cấp (xu, ngọc, 3 hạt cây mới mở), dòng "Cấp tiếp theo mở".
+- Cửa hàng hạt (mua 1/5/10), Kho (bán 1, bán hết, bán tất cả), túi hạt.
+- Lưu: localStorage, tự lưu 10 giây + sau hành động + khi ẩn tab/thoát; bản dự phòng mỗi phút; save có phiên bản + migrate + normalize; save hỏng → cất bản hỏng, dùng bản dự phòng hoặc làm vườn mới và báo nhẹ.
+- Xuất/nhập chuỗi mã `VX1.<base64>.<mã kiểm tra>`.
+- Đồng hồ game chỉ đi tới: giờ máy chỉnh lùi thì đứng yên; tính bù vắng mặt cho cây; báo tóm tắt khi quay lại.
+- Chống bế tắc: hết xu + hết hạt + không cây + kho trống → bà Năm tặng 5 hạt rau muống.
+- Âm thanh Web Audio (click, xới, gieo, tưới, pop cao dần khi thu liên tục, xu, lên cấp, mở khoá, lỗi trầm...), rung nhẹ (có kiểm tra navigator.vibrate).
+- Hiệu ứng: đất văng, ô lún-bật, hạt rơi, tia nước, cây nảy co giãn khi lên giai đoạn, nông sản bay về Kho, xu bay về thanh xu, chữ "+n" nổi, số xu chạy đếm, pháo giấy khi lên cấp. Object pool 260 hạt.
+- Camera: kéo, chụm, con lăn chuột, phím mũi tên/WASD, +/-, phím 1–0 chọn công cụ. Màn tiêu đề toàn cảnh làng, bấm Bắt đầu thì camera lướt vào vườn.
+- Chế độ thử nghiệm: Menu → chạm 5 lần vào dòng phiên bản → tua x10/x100, +xu, +ngọc, +XP, chín tất cả, mở khoá tất cả, héo thử.
+
+## Đã kiểm thử (Chromium, 390 px và 360 px)
+- Không lỗi console; vào chơi < 0,5 giây (máy chủ cục bộ). Chạy được cả file:// .
+- Vòng chơi đầy đủ: dọn → xới → gieo → tưới → chín sau 15 giây → thu → bán.
+- Quét nhiều ô (cuốc, hạt, bình tưới), giữ xem thông tin không kích hoạt hành động, chụm phóng to không kích hoạt hành động, kéo di chuyển vườn.
+- Chạm nhanh/bấm đúp: không trừ tiền hai lần (mua ô đất bấm đúp chỉ trừ một lần).
+- Tắt rồi mở lại giữ nguyên; vắng 1 giờ → cây đã tưới chín, cây chưa tưới đứng yên; vắng 7 giờ → cây khô bị héo, tưới lại tươi.
+- Giờ máy lùi 2 giờ: đồng hồ game không lùi, không mất save.
+- Save hỏng / sai kiểu / thiếu trường: khởi tạo lại hoặc sửa, báo nhẹ, giữ bản hỏng.
+- Xuất mã rồi nhập lại qua giao diện: khôi phục đúng; mã sai ký tự bị từ chối với lời nhắn tiếng Việt.
+- Ẩn tab: dừng vòng lặp + âm thanh, hiện lại không nhảy số.
+- 70 giây chơi tự động ở x100: bộ nhớ ổn định ~10 MB, 60 fps, số hạt không vượt giới hạn.
+
+## Lỗi / giới hạn còn biết
+- Từ cấp 6 trở đi bản này chỉ có quà xu, ngọc (và mở rộng đất ở cấp 8); cây và tính năng mới thêm ở giai đoạn 3–6.
+- Cây héo hiện chỉ cần tưới để cứu; phần "thêm một ít phân bón" sẽ có khi làm phân bón (giai đoạn 3).
+- Chưa kiểm thử trên máy thật (Safari iPhone, Chrome Android) — cần bạn thử giúp.
+- Chưa có nhạc nền (giai đoạn 2).
 
 ## Vị trí
 Repo `giay-di-duong` đã có ứng dụng khác ở thư mục gốc, nên game nằm riêng trong `vuon-xanh/`, không đụng file cũ.
 
-## Kiến trúc file (dự kiến)
+## Kiến trúc file (giai đoạn 1)
 ```
 vuon-xanh/
   index.html            khung trang, nạp script theo thứ tự
   style.css             giao diện HTML (bảng, nút, thanh trên/dưới)
-  manifest.webmanifest, sw.js, icons/   (PWA — giai đoạn 7)
-  TIEN_DO.md
+  TIEN_DO.md            (manifest + service worker: giai đoạn 7)
   js/
-    core/   ns.js (không gian tên VX), util.js (định dạng số 12.500 · 1,2 N, easing, RNG có seed, thời gian, mốc 5 giờ sáng)
+    core/   ns.js (không gian tên VX + sự kiện), util.js (định dạng số 12.500 · 1,2 N, easing, RNG có seed, màu, base64)
             config.js (MỌI con số), state.js (khởi tạo, truy vấn), save.js (lưu/migrate/xuất-nhập mã),
             loop.js (rAF + delta, tách update/render, dừng khi ẩn tab), input.js (chạm, giữ, chụm, quét, chuột, phím),
             audio.js (Web Audio: hiệu ứng + nhạc ngũ cung), main.js (khởi động, bắt lỗi → không màn hình trắng)
-    render/ camera.js, background.js (canvas đệm), tiles.js, plants.js (vẽ cây bằng path), particles.js (object pool),
-            fx.js (chữ nổi, vật bay về HUD), sky.js (ánh sáng ngày đêm, mưa, sương), props.js (trang trí, vật nuôi)
-    ui/     hud.js, toolbar.js, panel.js (khung bảng chung), toast.js (hàng đợi, ≤2 popup), dialog.js (hội thoại),
-            shop.js, inventory.js, orders.js, market.js, codex.js, settings.js, debug.js, ...
-    systems/ farming.js, tools.js, economy.js, leveling.js, offline.js, tutorial.js, goals.js, orders.js, market.js,
-             villagers.js, weather.js, seasons.js, pests.js, events.js, mutation.js, giant.js, hybrid.js, companion.js,
-             processing.js, areas.js, story.js, collection.js, achievements.js, quests.js, boat.js, animals.js,
-             daily.js, automation.js, decor.js, photo.js, prestige.js, festival.js, sim.js (hàm mô phỏng cân bằng)
-    minigames/ fishing.js, bugs.js, speedharvest.js
+    render/ camera.js (hình học lưới + camera), background.js (canvas đệm), tiles.js, plants.js (vẽ cây bằng path),
+            icons.js (biểu tượng vẽ bằng code), particles.js (object pool), fx.js (chữ nổi, vật bay về HUD), renderer.js
+    ui/     toast.js, panel.js (bảng trượt + popup xếp hàng), tooltip.js, hud.js, toolbar.js, shop.js, inventory.js,
+            settings.js, debug.js, title.js
+    systems/ clock.js, farming.js, economy.js, leveling.js, plots.js, actions.js, offline.js
+    main.js  (khởi động, bắt lỗi → không màn hình trắng)
+  Sẽ thêm: render/sky.js, props.js; ui/dialog.js, orders.js, market.js, codex.js...; systems/ tutorial, goals, orders,
+  market, villagers, weather, seasons, pests, events, mutation, giant, hybrid, companion, processing, areas, story,
+  collection, achievements, quests, boat, animals, daily, automation, decor, photo, prestige, festival, sim; minigames/.
 ```
 Dùng **script thường + không gian tên `window.VX`**, không dùng ES module: mở thẳng `index.html` từ máy (file://) vẫn chạy, GitHub Pages cũng chạy.
 
-## Công thức cân bằng (đề xuất)
+## Công thức cân bằng (đã chốt, chỉnh lại bằng hàm mô phỏng ở giai đoạn 3 và 7)
 - T = thời gian lớn (giây), L = cấp mở khoá, Y = sản lượng trung bình.
 - Lãi mỗi lần thu: **Π = T^0,6 × (1 + 0,08 × (L − 1))** (huyền thoại × 3). Số mũ 0,6 < 1 → cây ngắn lãi/phút cao hơn, cây dài lãi tổng cao hơn.
 - Doanh thu R = Π / 0,65; giá bán = R / Y; giá hạt = 35% R (cây lâu năm: giá cây giống = 3 lần doanh thu một lần thu).
@@ -202,7 +235,7 @@ Nguyên liệu vật nuôi: trứng 30 xu (gà, cấp 7), mật ong 90 (tổ ong
 | 49 | Tượng Người Làm Vườn |
 | 50 | Truyền nghề · Danh hiệu Huyền Thoại · Sâm Ngọc Linh (sau lần Truyền nghề đầu) |
 
-## Quyết định thiết kế (đề xuất, chờ duyệt)
+## Quyết định thiết kế (đã chốt khi bạn nói "bắt đầu")
 1. Game ở `vuon-xanh/`, không sửa ứng dụng cũ trong repo.
 2. Script thường + `window.VX` thay cho ES module (chạy được cả khi mở file trực tiếp).
 3. Đổi cấp mở vài cây rau (rau thơm cấp 4, cà rốt cấp 3) để luật "cây cấp cao lãi tổng cao hơn" đúng tuyệt đối.
@@ -216,5 +249,8 @@ Nguyên liệu vật nuôi: trứng 30 xu (gà, cấp 7), mật ong 90 (tổ ong
 11. Hàm mô phỏng viết từ giai đoạn 3 (khi kinh tế đủ), chạy lại ở giai đoạn 7.
 12. Thú cưng có tên và đi lang thang ngay từ giai đoạn 2; đào quà, vuốt ve ở giai đoạn 5.
 
-## Lỗi còn tồn
-- Chưa có.
+## Quyết định thêm trong giai đoạn 1
+13. Thu hoạch xong ô trở về "đã xới" để gieo lại ngay (bớt một bước, vẫn đủ vòng lặp).
+14. Hết hạt mà còn xu thì gieo tự mua hạt (trừ đúng giá hạt, có chữ "-3" nổi lên) để quét gieo liền mạch.
+15. Mở ô đất theo thứ tự từ giữa ra; ô mới mở là ô hoang (cỏ/đá/gốc) để giữ cảm giác hồi sinh vườn.
+16. Số liệu chốt: giá trị trong bảng cây trồng ở trên; vốn đầu 30 xu, 5 ngọc, 6 hạt rau muống; quà lên cấp = 20 × n^1,5 xu (làm tròn), 1 ngọc (5 ngọc mỗi 5 cấp), 3 hạt mỗi cây mới.
